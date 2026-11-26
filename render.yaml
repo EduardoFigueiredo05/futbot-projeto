@@ -1,0 +1,27 @@
+# Deploy no Render (plano gratuito) — "Blueprint".
+# No painel do Render: New > Blueprint > escolha este repositório.
+# A única coisa que o Render vai pedir é o valor de GEMINI_API_KEY.
+services:
+  - type: web
+    name: futbot
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt
+    # --proxy-headers: o Render fica na frente da API como proxy; sem isso,
+    # todo mundo chegaria com o mesmo IP e o rate limit bloquearia a turma toda.
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips "*"
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: GEMINI_API_KEY
+        sync: false          # segredo: digitado no painel, nunca no repositório
+      - key: GEMINI_MODEL
+        value: gemini-3.1-flash-lite
+      - key: GEMINI_TIMEOUT_MS
+        value: "20000"
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "20"
+      - key: DEMO_MODE
+        value: "true"

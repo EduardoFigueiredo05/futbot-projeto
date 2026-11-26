@@ -140,3 +140,102 @@ def test_chat_upstream_unavailable_returns_503(mock_generate):
 
     resp = client.post("/api/chat", json={"message": "Quantos jogadores tem um time?"})
     assert resp.status_code == 503
+
+
+# ---------------------------------------------------------------------------
+# v2: especialidades (mode), parsing do JSON da IA e laboratório de erros
+# ---------------------------------------------------------------------------
+from app.gemini_client import parse_ai_response  # noqa: E402
+
+client_no_raise = TestClient(app, raise_server_exceptions=False)
+
+
+def test_health_exposes_limits():
+    body = client.get("/api/health").json()
+    assert body["max_message_length"] == 1500
+    assert "demo_mode" in body
+
+
+def test_frontend_is_served_at_root():
+    resp = client.get("/")
+    assert resp.status_code == 200
+    assert "text/html" in resp.headers["content-type"]
+
+
+def test_chat_invalid_mode_returns_400():
+    resp = client.post("/api/chat", json={"message": "oi", "mode": "basquete"})
+    assert resp.status_code == 400
+    assert "mode" in resp.json()["detail"]
+
+
+@patch("app.routers.chat.generate_reply")
+def test_chat_passes_mode_and_reports_elapsed(mock_generate):
+    async def fake_generate(history, message, mode):
+        assert mode == "tatica"
+        return ("Resposta tática.", {"category": "tatica"})
+
+    mock_generate.side_effect = fake_generate
+    resp = client.post("/api/chat", json={"message": "Explique o 4-3-3", "mode": "tatica"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["mode"] == "tatica"
+    assert isinstance(body["elapsed_ms"], int)
+
+
+def test_parse_valid_json_response():
+    raw = (
+        '{"headline": "Que lance!", "answer": "O **4-3-3** usa três atacantes.",'
+        ' "key_points": [{"title": "Amplitude", "text": "Pontas abertos."}],'
+        ' "commentator_note": "", "tactical_board": {"formation": "4-3-3",'
+        ' "variant": "3-2-4-1", "caption": "Lateral vira volante"},'
+        ' "topic": "4-3-3", "category": "tatica", "confidence": "alta",'
+        ' "follow_up_suggestions": ["E o 4-4-2?"]}'
+    )
+    answer, data = parse_ai_response(raw)
+    assert "4-3-3" in answer
+    assert data["tactical_board"]["variant"] == "3-2-4-1"
+    assert data["commentator_note"] is None
+    assert data["key_points"][0]["title"] == "Amplitude"
+
+
+def test_parse_discards_invalid_formation_and_category():
+    raw = (
+        '{"answer": "Texto", "tactical_board": {"formation": "5-5-5"},'
+        ' "category": "inventada", "confidence": "talvez"}'
+    )
+    answer, data = parse_ai_response(raw)
+    assert answer == "Texto"
+    assert data["tactical_board"] is None
+    assert data["category"] is None
+    assert data["confidence"] is None
+
+
+def test_parse_json_inside_code_block():
+    raw = 'Aqui está:\n```json\n{"answer": "Oi", "category": "regra"}\n```'
+    answer, data = parse_ai_response(raw)
+    assert answer == "Oi"
+    assert data["category"] == "regra"
+
+
+def test_parse_plain_text_degrades_gracefully():
+    answer, data = parse_ai_response("Só texto, sem JSON.")
+    assert answer == "Só texto, sem JSON."
+    assert data is None
+
+
+def test_demo_simulate_rate_limit_returns_429():
+    resp = client.post("/api/demo/simulate/rate_limit")
+    assert resp.status_code == 429
+    assert resp.json()["error"] == "UpstreamRateLimitError"
+
+
+def test_demo_simulate_internal_error_returns_500_json():
+    resp = client_no_raise.post("/api/demo/simulate/interno")
+    assert resp.status_code == 500
+    assert resp.json()["error"] == "InternalServerError"
+    assert "Traceback" not in resp.text
+
+
+def test_demo_simulate_unknown_kind_returns_400():
+    resp = client.post("/api/demo/simulate/apagao")
+    assert resp.status_code == 400

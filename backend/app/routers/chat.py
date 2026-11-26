@@ -8,6 +8,8 @@ histórico grande demais, caracteres inválidos) acontece aqui, ANTES de
 gastar uma chamada de IA — e sempre com uma exceção de domínio que vira
 um JSON de erro legível (ver app/exceptions.py e app/main.py).
 """
+import time
+
 from fastapi import APIRouter
 
 from ..config import settings
@@ -20,7 +22,13 @@ router = APIRouter(tags=["chat"])
 
 @router.get("/health", response_model=HealthResponse, summary="Healthcheck da API")
 async def health() -> HealthResponse:
-    return HealthResponse(status="ok", model=settings.gemini_model)
+    return HealthResponse(
+        status="ok",
+        model=settings.gemini_model,
+        max_message_length=settings.max_message_length,
+        rate_limit_per_minute=settings.rate_limit_per_minute,
+        demo_mode=settings.demo_mode,
+    )
 
 
 @router.post(
@@ -67,11 +75,15 @@ async def chat(payload: ChatRequest) -> ChatResponse:
             )
 
     # --- Chamada à IA (erros de rede/provedor viram exceções de domínio) ---
-    reply_text, structured = await generate_reply(payload.history, message)
+    started = time.perf_counter()
+    reply_text, structured = await generate_reply(payload.history, message, payload.mode)
+    elapsed_ms = int((time.perf_counter() - started) * 1000)
 
     return ChatResponse(
         reply=reply_text,
         structured=StructuredInsight(**structured) if structured else None,
         model=settings.gemini_model,
+        mode=payload.mode,
         parsed_ok=structured is not None,
+        elapsed_ms=elapsed_ms,
     )

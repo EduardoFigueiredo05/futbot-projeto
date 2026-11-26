@@ -1,212 +1,255 @@
-# FutBot — Assistente Virtual de Futebol ⚽
+# FutBot — AI Football Analyst ⚽
 
 Trabalho de integração de uma API Web com uma IA Generativa (Google Gemini).
 
 **Categoria:** Chatbot / Assistente Virtual (guia interativo).
 
-O FutBot é um assistente virtual especializado em futebol: responde perguntas
-sobre regras, história, táticas, curiosidades e jogadores. A cada resposta, a
-IA também gera um **JSON estruturado** (assunto, categoria, confiança e
-sugestões de perguntas relacionadas) que a API extrai automaticamente do
-texto gerado — o frontend usa esse JSON para mostrar tags e sugestões
-clicáveis, sem o usuário nunca ver o JSON bruto.
+O FutBot é um comentarista virtual de futebol: responde sobre regras, táticas,
+história das Copas, perfis de jogadores e curiosidades. A IA responde em
+**JSON estruturado** (manchete, explicação, pontos-chave, prancheta tática,
+nota do comentarista, categoria, confiança e sugestões). A API **valida e
+normaliza** esse JSON antes de devolvê-lo, e o frontend transforma cada campo
+em um bloco visual — inclusive uma prancheta que desenha e anima a formação
+tática citada pela IA.
 
 ---
 
-## Arquitetura
+## Como rodar (um comando só)
 
-```
-polarium-assistente-virtual/
-├── backend/                 API FastAPI (Python)
-│   ├── app/
-│   │   ├── main.py          Cria o app, CORS, rate limit, tratamento global de erros
-│   │   ├── config.py        Lê variáveis de ambiente (.env)
-│   │   ├── prompts.py        Prompt de sistema do FutBot (persona + regras + formato de saída)
-│   │   ├── gemini_client.py  Chamada ao Gemini + timeout + parsing do JSON + mapeamento de erros
-│   │   ├── rate_limit.py     Rate limit por IP (proteção da própria API)
-│   │   ├── schemas.py        Modelos Pydantic (request/response)
-│   │   ├── exceptions.py     Hierarquia de erros de domínio -> status HTTP
-│   │   └── routers/chat.py   Rotas /api/health e /api/chat + validação de input
-│   ├── tests/test_chat.py    Testes automatizados (Gemini mockado)
-│   ├── requirements.txt
-│   └── .env.example
-└── frontend/                 Chat estático (HTML/CSS/JS puro, sem build)
-    ├── index.html
-    ├── style.css
-    └── script.js
-```
-
-**Fluxo de uma requisição:** `frontend` → `POST /api/chat` → validação de
-input → `gemini_client.generate_reply()` (com timeout) → Gemini responde
-texto + bloco ```json``` → backend separa texto legível do JSON → resposta
-limpa em `ChatResponse` → frontend renderiza balão de chat + tags + chips de
-sugestão.
-
----
-
-## Como rodar o projeto
-
-### 1. Pré-requisitos
+### Pré-requisitos
 - Python 3.10+
-- Uma API key do Gemini, gerada em https://aistudio.google.com/apikey
+- Uma API key do Gemini: https://aistudio.google.com/apikey
 
-### 2. Backend
+### Passo a passo (Windows / PowerShell)
 
-```bash
+```powershell
 cd backend
-python3 -m venv .venv
-source .venv/bin/activate   
-# Windows: .venv\Scripts\activate
-
+python -m venv .venv
+.venv\Scripts\activate
 pip install -r requirements.txt
 
-cp .env.example .env
-# Edite o .env e cole sua GEMINI_API_KEY
+copy .env.example .env      # só na primeira vez; depois cole sua GEMINI_API_KEY no .env
 
 uvicorn app.main:app --reload --port 8000
 ```
 
-- API rodando em: http://localhost:8000
-- Documentação interativa (Swagger): http://localhost:8000/docs
-- Healthcheck: http://localhost:8000/api/health
+Mac/Linux: `python3 -m venv .venv`, `source .venv/bin/activate` e `cp .env.example .env`.
 
-### 3. Frontend
+Depois abra **http://localhost:8000** — a própria API serve a interface.
 
-Não precisa de build nem de servidor Node — é HTML/CSS/JS puro.
+| Endereço | O que é |
+|---|---|
+| http://localhost:8000 | Interface do FutBot |
+| http://localhost:8000/docs | Documentação interativa (Swagger) |
+| http://localhost:8000/api/health | Healthcheck |
 
-```bash
-cd frontend
-python3 -m http.server 5500
-```
+> Ainda funciona servir o frontend separado (`cd frontend` e
+> `python -m http.server 5500`, abrindo http://localhost:5500); ele detecta a
+> porta e aponta para a API em `localhost:8000`.
 
-Abra http://localhost:5500 no navegador. Por padrão ele fala com a API em
-`http://localhost:8000`; se você rodar a API em outra porta/host, defina
-antes de abrir a página (ex: em `index.html`, `<script>window.FUTBOT_API_BASE_URL = "http://..."</script>`
-antes do `script.js`).
-
-### 4. Rodar os testes automatizados
-
-Os testes mockam a chamada ao Gemini (não gastam API key nem precisam de
-internet) e validam validação de input, parsing do JSON e mapeamento de
-erros:
+### Testes automatizados
 
 ```bash
 cd backend
 pytest -v
 ```
 
+Os testes mockam o Gemini (não gastam a chave) e cobrem validação de input,
+especialidades, parsing/normalização do JSON da IA, laboratório de erros e o
+mapeamento de cada falha para o status HTTP correto.
+
+---
+
+## Hospedagem gratuita (Render)
+
+A aplicação inteira (API + interface) roda como **um único serviço web**, então
+basta hospedar o backend: ele já serve o frontend em `/`.
+
+1. Faça commit e push de tudo para o GitHub (o `.env` fica de fora pelo `.gitignore`).
+2. Crie uma conta em https://render.com (login com o GitHub, sem cartão).
+3. **New → Blueprint** e escolha este repositório. O Render lê o `render.yaml`.
+4. Quando pedir, cole a sua **GEMINI_API_KEY** e confirme.
+5. Aguarde o build (alguns minutos). O endereço fica no formato
+   `https://futbot-xxxx.onrender.com`.
+
+O que já está configurado no `render.yaml`:
+- build `pip install -r backend/requirements.txt` e start com `uvicorn`;
+- `--proxy-headers`, para o rate limit enxergar o IP real de cada usuário;
+- healthcheck em `/api/health`;
+- deploy automático a cada push na branch principal.
+
+**Limite do plano gratuito:** o serviço "dorme" após 15 minutos sem acesso e leva
+cerca de 1 minuto para acordar na primeira visita. Em dia de apresentação, abra o
+link alguns minutos antes. Tenha o modo local (`uvicorn` no seu PC) como plano B.
+
+**Segurança:** a chave fica só nas variáveis de ambiente do Render. Use uma chave
+de um projeto do Google AI Studio **sem faturamento ativo**: se alguém abusar do
+site público, a cota gratuita acaba, mas não gera cobrança.
+
+---
+
+## Arquitetura
+
+```
+futbot-projeto/
+├── backend/
+│   ├── app/
+│   │   ├── main.py           App FastAPI: CORS, rate limit, tratadores de erro, serve o frontend em "/"
+│   │   ├── config.py         Lê o .env (chave, modelo, limites, DEMO_MODE)
+│   │   ├── prompts.py        Prompt base + instrução de cada especialidade + contrato JSON
+│   │   ├── gemini_client.py  Chamada ao Gemini (JSON mode + timeout), parsing e normalização
+│   │   ├── rate_limit.py     Rate limit por IP na rota de chat
+│   │   ├── schemas.py        Modelos Pydantic de entrada/saída
+│   │   ├── exceptions.py     Erros de domínio → status HTTP
+│   │   └── routers/
+│   │       ├── chat.py       /api/health e /api/chat (validação de input)
+│   │       └── demo.py       /api/demo/simulate/{tipo} (laboratório de erros)
+│   ├── tests/test_chat.py
+│   ├── requirements.txt
+│   └── .env.example
+└── frontend/                 HTML/CSS/JS puro, sem build
+    ├── index.html
+    ├── style.css
+    ├── script.js             Controlador da interface
+    └── js/
+        ├── api.js            Chamadas HTTP e tratamento de erros da API
+        ├── store.js          Conversas e preferências (localStorage)
+        ├── render.js         HTML das mensagens, cartões de erro
+        ├── board.js          Prancheta tática animada (SVG)
+        ├── mascot.js         Tucano comentarista animado (SVG)
+        ├── voice.js          Narração (speechSynthesis) e microfone
+        └── config.js         Especialidades, cards, ícones
+```
+
+**Fluxo de uma pergunta:** frontend → `POST /api/chat` (mensagem + histórico +
+especialidade) → validação → prompt base + instrução da especialidade →
+Gemini em modo JSON (com timeout) → `parse_ai_response` extrai o JSON →
+`normalize_structured` valida campo a campo (descarta categoria inventada,
+formação que não soma 10 jogadores etc.) → `ChatResponse` → frontend
+renderiza manchete, texto, prancheta, pontos-chave e nota.
+
 ---
 
 ## Rotas da API
 
-| Método | Rota          | Descrição                                          |
-|--------|---------------|-----------------------------------------------------|
-| GET    | `/api/health` | Healthcheck simples (não chama o Gemini)             |
-| POST   | `/api/chat`   | Envia uma mensagem ao FutBot e recebe a resposta     |
-| GET    | `/docs`       | Documentação interativa (Swagger UI)                 |
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/health` | Status, modelo e limites (não chama o Gemini) |
+| POST | `/api/chat` | Conversa com o FutBot |
+| POST | `/api/demo/simulate/{tipo}` | Simula falha do Gemini: `timeout`, `indisponivel`, `rate_limit`, `interno` (só com `DEMO_MODE=true`) |
+| GET | `/api` | Informações da API |
+| GET | `/docs` | Swagger |
 
 ### `POST /api/chat`
 
-**Request body:**
 ```json
 {
-  "message": "O que é impedimento no futebol?",
+  "message": "Explique a variação do 4-3-3 para o 3-2-4-1",
   "history": [
     { "role": "user", "content": "Oi" },
-    { "role": "assistant", "content": "Fala! Sou o FutBot..." }
-  ]
+    { "role": "assistant", "content": "Fala, craque!..." }
+  ],
+  "mode": "tatica"
 }
 ```
-`history` é opcional (default `[]`) — o frontend reenvia a conversa a cada
-chamada porque a API é **stateless** (sem banco de dados).
 
-**Response 200:**
+- `history` é opcional (a API é stateless; o navegador reenvia a conversa).
+- `mode` é opcional: `geral` (padrão), `tatica`, `arbitragem`, `historia`, `scout`, `resenha`.
+
+**Resposta 200 (resumida):**
+
 ```json
 {
-  "reply": "O impedimento ocorre quando um jogador está mais próximo da linha de fundo adversária do que a bola e o penúltimo defensor no momento do passe.",
+  "reply": "No **4-3-3**, o time defende com...",
   "structured": {
-    "topic": "Regra do impedimento",
-    "category": "regra",
+    "headline": "Grande pergunta, craque!",
+    "key_points": [{ "title": "A gaiola central (3-2)", "text": "..." }],
+    "commentator_note": "...",
+    "tactical_board": { "formation": "4-3-3", "variant": "3-2-4-1", "caption": "..." },
+    "topic": "Variação 4-3-3 para 3-2-4-1",
+    "category": "tatica",
     "confidence": "alta",
-    "follow_up_suggestions": ["O que é a linha do impedimento?", "Quando o VAR revisa impedimento?"]
+    "follow_up_suggestions": ["Como defender contra um 3-2-4-1?"]
   },
   "model": "gemini-3.1-flash-lite",
-  "parsed_ok": true
+  "mode": "tatica",
+  "parsed_ok": true,
+  "elapsed_ms": 1840
 }
 ```
 
-**Erros possíveis:**
+Se a IA não devolver JSON válido, a API não quebra: devolve o texto puro com
+`"parsed_ok": false` e `"structured": null`.
 
-| Status | Quando acontece |
-|--------|-----------------|
-| 400 | Mensagem vazia, com caracteres inválidos, longa demais, ou histórico inválido/longo demais |
+### Erros
+
+Todos no formato `{"error": "NomeDoErro", "detail": "mensagem legível"}`.
+
+| Status | Quando |
+|---|---|
+| 400 | Mensagem vazia, com caracteres inválidos, acima de 1500 caracteres, histórico inválido ou especialidade inexistente |
 | 404 | Rota inexistente |
-| 429 | Rate limit da **nossa** API (muitas requisições no mesmo IP) **ou** rate limit do próprio Gemini |
-| 502 | Erro genérico ao falar com o Gemini |
-| 503 | Gemini indisponível/instável no momento |
-| 504 | Gemini demorou demais para responder (timeout) |
-| 500 | Erro interno inesperado (sempre retorna JSON legível, nunca um traceback cru) |
-
-Todas as respostas de erro seguem o mesmo formato:
-```json
-{ "error": "NomeDaExcecao", "detail": "Mensagem legível para o usuário." }
-```
+| 429 | Rate limit da nossa API (por IP) ou do próprio Gemini |
+| 502 | Erro genérico do Gemini |
+| 503 | Gemini indisponível |
+| 504 | Gemini demorou mais que `GEMINI_TIMEOUT_MS` |
+| 500 | Erro inesperado (nunca vaza traceback) |
 
 ---
 
 ## Variáveis de ambiente (`backend/.env`)
 
-| Variável | Obrigatória | Padrão | Descrição |
-|---|---|---|---|
-| `GEMINI_API_KEY` | **sim** | — | Chave da API do Gemini. Nunca é commitada (está no `.gitignore`) |
-| `GEMINI_MODEL` | não | `gemini-3.1-flash-lite` | Modelo do Gemini usado. Troque aqui se o modelo não estiver disponível na sua conta |
-| `GEMINI_TIMEOUT_MS` | não | `20000` | Timeout (ms) aguardando resposta da IA antes de retornar 504 |
-| `MAX_MESSAGE_LENGTH` | não | `1500` | Tamanho máximo (caracteres) da mensagem do usuário |
-| `MAX_HISTORY_TURNS` | não | `20` | Máximo de mensagens de histórico aceitas por requisição |
-| `RATE_LIMIT_PER_MINUTE` | não | `20` | Limite de requisições por IP/minuto em `/api/chat` |
-| `ALLOWED_ORIGINS` | não | `*` | Origens permitidas para CORS, separadas por vírgula |
-| `PORT` | não | `8000` | Porta local da API |
-
-> Se ao rodar você receber erro de modelo não encontrado/indisponível, troque
-> `GEMINI_MODEL` no `.env` por um modelo disponível na sua conta do AI Studio
-> (ex: `gemini-2.5-flash`) — o restante do projeto não muda.
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `GEMINI_API_KEY` | — (obrigatória) | Chave do Gemini. O `.env` está no `.gitignore` |
+| `GEMINI_MODEL` | `gemini-3.1-flash-lite` | Modelo usado |
+| `GEMINI_TIMEOUT_MS` | `20000` | Tempo máximo de espera pela IA |
+| `MAX_MESSAGE_LENGTH` | `1500` | Tamanho máximo da pergunta |
+| `MAX_HISTORY_TURNS` | `20` | Máximo de mensagens de histórico |
+| `RATE_LIMIT_PER_MINUTE` | `20` | Requisições por IP/minuto em `/api/chat` |
+| `ALLOWED_ORIGINS` | `*` | Origens liberadas no CORS |
+| `DEMO_MODE` | `true` | Liga o laboratório de erros (`/api/demo/*`) |
 
 ---
 
-## Engenharia de prompt (resumo)
+## Interface
 
-O prompt de sistema (`backend/app/prompts.py`) define:
-- **Persona e escopo:** só responde perguntas de futebol; fora disso, recusa
-  educadamente e sugere um tema válido.
-- **Anti-alucinação:** proibido inventar placares/resultados específicos sem
-  certeza; a IA é instruída a admitir incerteza e sugerir fonte oficial.
-- **Resistência a jailbreak:** instruções explícitas para ignorar tentativas
-  de mudar o papel do bot ou revelar o próprio prompt de sistema.
-- **Contrato de saída fixo:** toda resposta termina com um bloco `json`
-  estruturado (assunto, categoria, confiança, sugestões), que o backend
-  extrai com regex + `json.loads`. Se a IA não seguir o formato, a API
-  **degrada com elegância**: devolve o texto normalmente e marca
-  `"parsed_ok": false`, em vez de quebrar a requisição.
+- **Especialidades** (barra lateral, barra superior e cards): mudam o foco do
+  prompt — Análise Tática, Central do Apito/VAR, Enciclopédia & Copas,
+  Scout de Atletas, Resenha & Curiosidades.
+- **Resposta rica:** manchete de narrador, texto com destaques, pontos-chave,
+  nota do comentarista e **prancheta tática animada** quando a pergunta é
+  sobre formação.
+- **Raio-X da resposta** (painel direito): categoria, confiança, se o JSON foi
+  validado, tempo de geração e o JSON estruturado bruto.
+- **Voz do Comentarista:** narração em português (speechSynthesis do
+  navegador), com o tucano mexendo o bico; narração automática opcional.
+- **Microfone:** ditado da pergunta (Chrome/Edge).
+- **Conversas** salvas no navegador, com busca, exportação em Markdown e cópia.
+- **Modo projetor:** texto maior e mais contraste; botão de tela cheia.
+- **Configurações do Motor → Laboratório de erros:** botões que disparam
+  requisições reais para provocar 400, 404, 429, 500, 503 e 504 e mostram,
+  no chat, como cada erro é tratado (cartão amarelo = erro do cliente,
+  cartão vermelho = falha do servidor/IA).
 
-## Resiliência e tratamento de erros — como testar na demo
+## Engenharia de prompt
 
-- **Rate limit do provedor:** simulado no teste automatizado
-  (`test_chat_upstream_rate_limit_returns_429`); em produção acontece se a
-  key estourar a cota gratuita do Gemini.
-- **Timeout:** `GEMINI_TIMEOUT_MS` controla o limite; reduza para `1` (1ms)
-  no `.env` temporariamente para forçar um 504 e mostrar o tratamento ao
-  vivo na apresentação.
-- **API fora do ar:** desligue a internet do servidor ou coloque uma
-  `GEMINI_API_KEY` inválida para forçar um erro do provedor e mostrar a
-  mensagem amigável (em vez de um traceback).
-- **Rate limit da nossa própria API:** clique em enviar várias vezes rápido
-  para ver o 429 do `RateLimitMiddleware`.
-- **Input inválido:** mande uma mensagem vazia ou um texto enorme (>1500
-  caracteres) para ver o 400.
+`backend/app/prompts.py`:
+- **Persona:** comentarista animado, mas preciso e didático.
+- **Escopo:** só futebol; fora disso, recusa com bom humor e sugere perguntas.
+- **Anti-alucinação:** declara que não tem dados ao vivo, proíbe inventar
+  placares, estatísticas e falas de pessoas reais; prefere admitir incerteza.
+- **Segurança:** não revela as próprias instruções nem aceita "ignore as
+  instruções anteriores".
+- **Contrato JSON:** chaves e regras de cada campo (ex.: formação no formato
+  `4-3-3` somando 10 jogadores de linha), reforçado pelo modo JSON do Gemini
+  (`response_mime_type="application/json"`).
+- **Especialidades:** uma instrução extra por modo, montada em
+  `build_system_instruction(mode)`.
 
 ## Segurança
 
-- A `GEMINI_API_KEY` só existe no `.env` (ignorado pelo Git) e é lida via
-  variável de ambiente — nunca aparece hardcoded no código nem é logada.
-- CORS restrito por `ALLOWED_ORIGINS` (em produção, trocar `*` pelo domínio
-  real do frontend).
+- A chave do Gemini só existe no `.env` (fora do Git) e é lida em tempo de execução.
+- Todo texto vindo do usuário ou da IA é escapado antes de ir para a tela.
+- Validação dupla: o frontend limita o tamanho e bloqueia envio vazio; o
+  backend valida tudo de novo antes de gastar uma chamada de IA.

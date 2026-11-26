@@ -4,17 +4,19 @@ registra as rotas e centraliza o tratamento de erros para que NENHUM erro
 vaze como um 500 cru sem mensagem legível.
 """
 import logging
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .config import settings
 from .exceptions import AppError
 from .rate_limit import RateLimitMiddleware
-from .routers import chat
+from .routers import chat, demo
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("futbot")
@@ -25,7 +27,7 @@ app = FastAPI(
         "API de assistente virtual especialista em futebol, integrada ao "
         "Google Gemini. Trabalho de Integração de IA Generativa."
     ),
-    version="1.0.0",
+    version="2.0.0",
 )
 
 app.add_middleware(
@@ -39,6 +41,10 @@ app.add_middleware(
 app.add_middleware(RateLimitMiddleware, limit_per_minute=settings.rate_limit_per_minute)
 
 app.include_router(chat.router, prefix="/api")
+app.include_router(demo.router, prefix="/api")
+
+# Pasta do frontend (futbot-projeto/frontend), servida pela própria API em "/".
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 
 
 @app.exception_handler(AppError)
@@ -84,6 +90,17 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     )
 
 
-@app.get("/", tags=["meta"], summary="Informações básicas da API")
-async def root():
-    return {"service": "FutBot API", "docs": "/docs", "health": "/api/health"}
+@app.get("/api", tags=["meta"], summary="Informações básicas da API")
+async def api_info():
+    return {"service": "FutBot API", "version": app.version, "docs": "/docs", "health": "/api/health"}
+
+
+# O frontend é montado POR ÚLTIMO, para que as rotas /api e /docs tenham
+# prioridade. Assim um único comando (uvicorn) sobe API + interface:
+# basta abrir http://localhost:8000
+if FRONTEND_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+else:  # pragma: no cover - só acontece se a pasta frontend for removida
+    @app.get("/", tags=["meta"])
+    async def root():
+        return {"service": "FutBot API", "docs": "/docs", "health": "/api/health"}

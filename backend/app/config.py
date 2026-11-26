@@ -10,6 +10,10 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _env_bool(name: str, default: str) -> bool:
+    return os.getenv(name, default).strip().lower() in {"1", "true", "yes", "sim", "on"}
+
+
 def _split_origins(raw: str) -> list[str]:
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
@@ -26,6 +30,8 @@ class Settings:
         default_factory=lambda: _split_origins(os.getenv("ALLOWED_ORIGINS", "*"))
     )
     port: int = int(os.getenv("PORT", "8000"))
+    # Liga as rotas /api/demo/* (laboratório de erros usado na apresentação).
+    demo_mode: bool = _env_bool("DEMO_MODE", "true")
 
 
 settings = Settings()
